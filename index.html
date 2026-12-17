@@ -155,7 +155,7 @@ function setStatus(t){ $('status').textContent = t; }
 async function loadModel(){
   if(model) return;
   setStatus('AI model load ho raha hai… (pehli baar internet chahiye)');
-  model = await cocoSsd.load({base:'lite_mobilenet_v2'});
+  model = await cocoSsd.load({base:'mobilenet_v2'});
   setStatus('1000 qisam wala model load ho raha hai…');
   try{ mnet = await mobilenet.load({version:2, alpha:1.0}); }catch(e){ console.error(e); mnet = null; }
 }
@@ -232,7 +232,7 @@ async function detectLoop(){
     if(vd.readyState >= 2 && model){
       try{
         const t0 = performance.now();
-        const res = await model.detect(vd, 12, 0.5);
+        const res = await model.detect(vd, 20, 0.35);
         const now = performance.now();
         const dt = Math.max((now - lastDetTime)/1000, 0.05);
         lastDetTime = now;
