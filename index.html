@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI CCTV Camera 1000</title>
+<style>
+:root{--bg:#0b0f14;--card:#151b23;--line:#263040;--txt:#e6edf3;--mut:#8b98a9;--acc:#22c55e;--red:#ef4444}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{padding:12px 16px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0}
+#status{font-size:12px;color:var(--mut)}
+main{max-width:1100px;margin:0 auto;padding:12px;display:grid;gap:12px;grid-template-columns:1fr}
+@media(min-width:900px){main{grid-template-columns:1.4fr 1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
+.stage{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center}
+canvas{width:100%;height:100%;object-fit:contain;display:block}
+video{display:none}
+#ph{position:absolute;color:var(--mut);text-align:center;padding:20px;font-size:14px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button{background:#1f2937;color:var(--txt);border:1px solid var(--line);padding:10px 14px;border-radius:10px;font-size:14px;cursor:pointer}
+button.pri{background:var(--acc);color:#04210f;border-color:var(--acc);font-weight:600}
+button.rec{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+button:disabled{opacity:.4}
+label.chk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mut);padding:0 4px}
+h2{font-size:14px;margin:0 0 8px;color:var(--mut);font-weight:600}
+.obj{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px;background:#10161d}
+.obj b{font-size:15px}
+.obj .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:12px;color:var(--mut)}
+.tag{background:#1b2531;border-radius:6px;padding:2px 7px}
+.tag.mv{background:#4a2b10;color:#fdba74}
+.obj p{margin:6px 0 0;font-size:13px;color:#c5d0de}
+#log{max-height:180px;overflow:auto;font-size:12px;color:var(--mut);font-family:ui-monospace,Menlo,monospace}
+#log div{padding:2px 0;border-bottom:1px dashed #1c2532}
+.vid{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+a.dl{color:var(--acc);text-decoration:none;font-weight:600}
+.empty{color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>📹 AI CCTV Camera</h1>
+  <div id="status">Camera band hai</div>
+</header>
+
+<main>
+  <section class="card">
+    <div class="stage">
+      <canvas id="cv" width="640" height="480"></canvas>
+      <video id="vd" playsinline muted></video>
+      <div id="ph">"Camera Start" dabayein aur camera ki ijazat (permission) dein.</div>
+    </div>
+    <div class="btns">
+      <button class="pri" id="bStart">▶ Camera Start</button>
+      <button id="bSwitch" disabled>🔄 Camera Badlo</button>
+      <button id="bRec" disabled>⏺ Record</button>
+      <button id="bStop" disabled>⏹ Band</button>
+    </div>
+    <div class="btns">
+      <label class="chk"><input type="checkbox" id="cAudio"> Mic awaaz record</label>
+      <label class="chk"><input type="checkbox" id="cSpeak"> Naam bol kar batao</label>
+      <label class="chk"><input type="checkbox" id="cBox" checked> Boxes dikhao</label>
+    </div>
+  </section>
+
+  <section style="display:grid;gap:12px;align-content:start">
+    <div class="card">
+      <h2>Abhi camera ke samne</h2>
+      <div id="list"><div class="empty">Koi cheez nahi mili…</div></div>
+    </div>
+    <div class="card">
+      <h2>Poori frame mein shayad (1000 qisam)</h2>
+      <div id="frameList"><div class="empty">Scan ho raha hai…</div></div>
+    </div>
+    <div class="card">
+      <h2>Log (nayi cheezein)</h2>
+      <div id="log"></div>
+      <div class="btns"><button id="bClr">Log saaf</button><button id="bTxt">Log save (.txt)</button></div>
+    </div>
+    <div class="card">
+      <h2>Record ki hui videos</h2>
+      <div id="vids"><div class="empty">Abhi koi video nahi.</div></div>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
+<script>
+// naam (Urdu/Roman), asli qad (meter) distance andaze ke liye, info
+const DB = {
+  "person":["Insaan",1.7,"Ek insaan mojood hai."],
+  "bicycle":["Cycle",1.0,"Do pahiyon ki cycle."],
+  "car":["Gaari / Car",1.5,"Chaar pahiyon ki gaari."],
+  "motorcycle":["Motorcycle",1.1,"Do pahiyon ki motorbike."],
+  "bus":["Bus",3.0,"Bari sawari gaari."],
+  "truck":["Truck",3.0,"Saman dhone wali gaari."],
+  "traffic light":["Traffic Signal",0.9,"Sarak ka signal."],
+  "stop sign":["Stop Sign",0.75,"Rukne ka nishan."],
+  "bird":["Parinda",0.2,"Ek parinda."],
+  "cat":["Billi",0.25,"Ek billi."],
+  "dog":["Kutta",0.5,"Ek kutta."],
+  "horse":["Ghora",1.6,"Ek ghora."],
+  "sheep":["Bher",0.9,"Ek bher."],
+  "cow":["Gaay",1.4,"Ek gaay."],
+  "backpack":["Bastaa",0.45,"Peeth par uthane ka bag."],
+  "umbrella":["Chatri",0.8,"Dhoop ya baarish se bachao."],
+  "handbag":["Handbag",0.3,"Hath mein pakarne ka bag."],
+  "suitcase":["Suitcase",0.6,"Safar ka saman rakhne ka box."],
+  "bottle":["Botal",0.24,"Pani ya drink ki botal."],
+  "cup":["Cup / Piyala",0.1,"Peene ka cup."],
+  "bowl":["Katora",0.08,"Khana ya salan ka katora."],
+  "knife":["Chaaqu",0.22,"Katne ka auzaar. Ehtiyat karein."],
+  "spoon":["Chamach",0.17,"Khane ka chamach."],
+  "fork":["Kanta",0.18,"Khane ka kanta."],
+  "banana":["Kela",0.19,"Ek phal."],
+  "apple":["Saib",0.08,"Ek phal."],
+  "orange":["Malta",0.08,"Ek phal."],
+  "pizza":["Pizza",0.35,"Khane ki cheez."],
+  "chair":["Kursi",0.9,"Baithne ki kursi."],
+  "couch":["Sofa",0.9,"Aaram se baithne ka sofa."],
+  "potted plant":["Paoda / Gamla",0.5,"Gamle mein lagaya paoda."],
+  "bed":["Bistar / Bed",0.6,"Sone ka bistar."],
+  "dining table":["Mez / Table",0.75,"Khana ya kaam karne ki mez."],
+  "toilet":["Toilet",0.4,"Washroom ki cheez."],
+  "tv":["TV / Screen",0.5,"Dekhne ki screen."],
+  "laptop":["Laptop",0.25,"Portable computer."],
+  "mouse":["Mouse",0.04,"Computer ka mouse."],
+  "remote":["Remote",0.18,"Remote control."],
+  "keyboard":["Keyboard",0.17,"Type karne ka keyboard."],
+  "cell phone":["Mobile Phone",0.15,"Mobile phone."],
+  "microwave":["Microwave",0.3,"Khana garam karne ki machine."],
+  "oven":["Oven",0.5,"Pakane ka oven."],
+  "refrigerator":["Fridge",1.7,"Cheezein thanda rakhne ki machine."],
+  "book":["Kitaab",0.24,"Parhne ki kitaab."],
+  "clock":["Ghari / Clock",0.3,"Waqt dekhne ki ghari."],
+  "vase":["Gul“daan",0.25,"Phool rakhne ka bartan."],
+  "scissors":["Qainchi",0.18,"Kaatne ki qainchi."],
+  "teddy bear":["Khilona Bear",0.3,"Bachon ka khilona."],
+  "toothbrush":["Brush",0.18,"Daant saaf karne ka brush."]
+};
+
+const $ = id => document.getElementById(id);
+const vd = $('vd'), cv = $('cv'), ctx = cv.getContext('2d');
+let model = null, mnet = null, lastFrameScan = 0, frameTop = [], stream = null, facing = 'environment', running = false;
+let dets = [], prev = [], lastDetTime = 0, nextId = 1;
+let recorder = null, chunks = [], recAudio = null, recStart = 0, vidCount = 0;
+const lastSeen = {};   // class -> time (log ke liye)
+const logLines = [];
+
+function setStatus(t){ $('status').textContent = t; }
+
+async function loadModel(){
+  if(model) return;
+  setStatus('AI model load ho raha hai… (pehli baar internet chahiye)');
+  model = await cocoSsd.load({base:'lite_mobilenet_v2'});
+  setStatus('1000 qisam wala model load ho raha hai…');
+  try{ mnet = await mobilenet.load({version:2, alpha:1.0}); }catch(e){ console.error(e); mnet = null; }
+}
+
+const crop = document.createElement('canvas'); crop.width = 224; crop.height = 224;
+const cctx = crop.getContext('2d');
+const cleanName = n => n.split(',')[0].trim();
+function dispName(d){
+  const base = (DB[d.cls]||[d.cls])[0];
+  return d.sub && d.sub.toLowerCase() !== d.cls ? `${d.sub}` : base;
+}
+
+async function startCam(){
+  try{
+    $('bStart').disabled = true;
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      throw new Error('Is page par camera allowed nahi. Page https:// ya localhost par kholein (file se ya app ke andar nahi).');
+    }
+    if(stream) stream.getTracks().forEach(t=>t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:facing, width:{ideal:1280}, height:{ideal:720}}, audio:false
+    });
+    vd.srcObject = stream;
+    await vd.play();
+    cv.width = vd.videoWidth; cv.height = vd.videoHeight;
+    $('ph').style.display = 'none';
+    $('bSwitch').disabled = false; $('bRec').disabled = false; $('bStop').disabled = false;
+    setStatus('Camera on ✔ — AI models load ho rahe hain…');
+    if(!running){ running = true; drawLoop(); detectLoop(); }
+    try{
+      await loadModel();
+      setStatus('Live ✔');
+    }catch(e){
+      setStatus('Model load nahi hua — internet check karein');
+      alert('AI model load nahi hua. Internet chalu hai? Page dobara kholein.');
+    }
+  }catch(e){
+    $('bStart').disabled = false;
+    setStatus('Error: ' + (e.message||e));
+    alert('Camera nahi khul saka: ' + (e.message||e) + '\n\nYaad rakhein: page https:// ya localhost par chalna chahiye aur camera ki ijazat deni hogi.');
+  }
+}
+
+function stopCam(){
+  if(recorder && recorder.state !== 'inactive') stopRec();
+  running = false;
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  stream = null; dets = []; prev = [];
+  ctx.clearRect(0,0,cv.width,cv.height);
+  $('ph').style.display = 'block';
+  $('bStart').disabled = false; $('bSwitch').disabled = true; $('bRec').disabled = true; $('bStop').disabled = true;
+  renderList();
+  setStatus('Camera band hai');
+}
+
+function distText(d){
+  if(d < 1) return Math.round(d*100) + ' cm';
+  return d.toFixed(1) + ' m';
+}
+
+function estimateDistance(cls, boxH, vh){
+  const real = (DB[cls]||[0,0.5])[1];
+  const f = vh * 0.95;            // andaza: focal length (pixels)
+  return real * f / Math.max(boxH, 1);
+}
+
+function dirText(cx, w){
+  const r = cx / w;
+  return r < 0.33 ? 'Bayen taraf' : r > 0.66 ? 'Dayen taraf' : 'Darmiyan mein';
+}
+
+async function detectLoop(){
+  while(running){
+    if(vd.readyState >= 2 && model){
+      try{
+        const t0 = performance.now();
+        const res = await model.detect(vd, 12, 0.5);
+        const now = performance.now();
+        const dt = Math.max((now - lastDetTime)/1000, 0.05);
+        lastDetTime = now;
+        const w = vd.videoWidth, h = vd.videoHeight, diag = Math.hypot(w,h);
+        const cur = res.map(r=>{
+          const [x,y,bw,bh] = r.bbox;
+          const cx = x+bw/2, cy = y+bh/2;
+          // pichle frame se match
+          let best = null, bd = 1e9;
+          for(const p of prev){
+            if(p.cls !== r.class || p.used) continue;
+            const d = Math.hypot(p.cx-cx, p.cy-cy);
+            if(d < bd){ bd = d; best = p; }
+          }
+          let id, speed = 0;
+          let sub=null, subP=0, subAt=0;
+          if(best && bd < diag*0.25){ best.used = true; id = best.id; speed = (bd/diag)/dt; sub=best.sub; subP=best.subP; subAt=best.subAt||0; }
+          else id = nextId++;
+          return {id, sub, subP, subAt, cls:r.class, score:r.score, x,y,bw,bh,cx,cy, speed,
+                  dist: estimateDistance(r.class, bh, h), w, h};
+        });
+        prev = cur.map(c=>({...c, used:false}));
+        // har box ke andar 1000-qisam wala naam (ek ek karke)
+        if(mnet){
+          const t = Date.now();
+          const todo = cur.filter(d=>d.cls!=='person' && d.bw>50 && d.bh>50 && t-d.subAt>2000)
+                          .sort((a,b)=>a.subAt-b.subAt)[0];
+          if(todo){
+            try{
+              cctx.drawImage(vd, todo.x, todo.y, todo.bw, todo.bh, 0, 0, 224, 224);
+              const out = await mnet.classify(crop, 3);
+              todo.subAt = Date.now();
+              todo.sub = null;
+              if(out[0] && out[0].probability > 0.35){ todo.sub = cleanName(out[0].className); todo.subP = out[0].probability; }
+            }catch(e){ todo.subAt = Date.now(); }
+          }
+          // poori frame ka scan
+          if(t - lastFrameScan > 2500){
+            lastFrameScan = t;
+            try{
+              const out = await mnet.classify(vd, 5);
+              frameTop = out.filter(o=>o.probability>0.15).map(o=>({n:cleanName(o.className), p:o.probability}));
+              renderFrame();
+            }catch(e){}
+          }
+        }
+        dets = cur;
+        renderList();
+        logNew(cur);
+      }catch(e){ console.error(e); }
+    }
+    await new Promise(r=>setTimeout(r, 30));
+  }
+}
+
+function drawLoop(){
+  if(!running) return;
+  if(vd.videoWidth && (cv.width !== vd.videoWidth)){ cv.width = vd.videoWidth; cv.height = vd.videoHeight; }
+  ctx.drawImage(vd, 0, 0, cv.width, cv.height);
+  const showBox = $('cBox').checked;
+  const fs = Math.max(14, Math.round(cv.width/45));
+  if(showBox){
+    ctx.lineWidth = Math.max(2, cv.width/320);
+    ctx.font = `600 ${fs}px sans-serif`;
+    for(const d of dets){
+      const moving = d.speed > 0.08;
+      const col = moving ? '#f97316' : '#22c55e';
+      ctx.strokeStyle = col;
+      ctx.strokeRect(d.x, d.y, d.bw, d.bh);
+      const name = dispName(d);
+      const txt = `${name} • ${distText(d.dist)}`;
+      const tw = ctx.measureText(txt).width + 10;
+      const ty = d.y - fs - 6 < 0 ? d.y : d.y - fs - 6;
+      ctx.fillStyle = col;
+      ctx.fillRect(d.x, ty, tw, fs + 6);
+      ctx.fillStyle = '#04120a';
+      ctx.fillText(txt, d.x + 5, ty + fs);
+    }
+  }
+  // CCTV timestamp
+  const now = new Date();
+  const ts = now.toLocaleDateString() + '  ' + now.toLocaleTimeString();
+  ctx.font = `600 ${fs}px monospace`;
+  ctx.fillStyle = 'rgba(0,0,0,.55)';
+  ctx.fillRect(6, 6, ctx.measureText(ts).width + 14, fs + 10);
+  ctx.fillStyle = '#fff';
+  ctx.fillText(ts, 13, 6 + fs);
+  if(recorder && recorder.state === 'recording'){
+    const s = Math.floor((Date.now()-recStart)/1000);
+    const rt = '● REC ' + String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0');
+    const rw = ctx.measureText(rt).width + 14;
+    ctx.fillStyle = 'rgba(0,0,0,.55)';
+    ctx.fillRect(cv.width - rw - 6, 6, rw, fs + 10);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillText(rt, cv.width - rw + 1, 6 + fs);
+  }
+  requestAnimationFrame(drawLoop);
+}
+
+function renderList(){
+  const box = $('list');
+  if(!dets.length){ box.innerHTML = '<div class="empty">Koi cheez nahi mili…</div>'; return; }
+  const sorted = [...dets].sort((a,b)=>a.dist-b.dist);
+  box.innerHTML = sorted.map(d=>{
+    const info = DB[d.cls] || [d.cls, 0.5, 'Is cheez ki mazeed maloomat maujood nahi.'];
+    const moving = d.speed > 0.08;
+    return `<div class="obj">
+      <b>${dispName(d)}</b> <span style="color:var(--mut);font-size:12px">(${d.cls})</span>
+      <div class="row">
+        <span class="tag">📏 ${distText(d.dist)}</span>
+        <span class="tag">📍 ${dirText(d.cx, d.w)}</span>
+        <span class="tag ${moving?'mv':''}">${moving?'🏃 Harkat mein':'⏸ Sakit'}</span>
+        <span class="tag">🎯 ${Math.round(d.score*100)}%</span>
+      </div>
+      <p>${d.sub ? 'Detail se pehchani gayi cheez: ' + d.sub + ' (' + Math.round(d.subP*100) + '%). ' : ''}${info[2]}</p>
+    </div>`;
+  }).join('');
+}
+
+function renderFrame(){
+  const b = $('frameList');
+  if(!frameTop.length){ b.innerHTML = '<div class="empty">Koi wazeh cheez nahi mili…</div>'; return; }
+  b.innerHTML = frameTop.map(o=>`<div class="obj"><b>${o.n}</b>
+    <div class="row"><span class="tag">🎯 ${Math.round(o.p*100)}%</span></div></div>`).join('');
+}
+
+function logNew(cur){
+  const now = Date.now();
+  for(const d of cur){
+    if(!lastSeen[d.cls] || now - lastSeen[d.cls] > 4000){
+      const name = dispName(d);
+      const line = `${new Date().toLocaleTimeString()} — ${name} nazar aaya, ~${distText(d.dist)}, ${dirText(d.cx,d.w)}`;
+      logLines.push(line);
+      const el = document.createElement('div');
+      el.textContent = line;
+      const L = $('log'); L.prepend(el);
+      while(L.children.length > 80) L.lastChild.remove();
+      if($('cSpeak').checked && 'speechSynthesis' in window){
+        const u = new SpeechSynthesisUtterance(`${name}, ${distText(d.dist)}`);
+        u.lang = 'ur-PK';
+        speechSynthesis.speak(u);
+      }
+    }
+    lastSeen[d.cls] = now;
+  }
+}
+
+async function startRec(){
+  if(!stream) return;
+  const out = cv.captureStream(30);
+  if($('cAudio').checked){
+    try{
+      recAudio = await navigator.mediaDevices.getUserMedia({audio:true});
+      recAudio.getAudioTracks().forEach(t=>out.addTrack(t));
+    }catch(e){ alert('Mic ki ijazat nahi mili, bina awaaz ke record hoga.'); }
+  }
+  const types = ['video/mp4;codecs=avc1','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+  const mime = types.find(t=>MediaRecorder.isTypeSupported(t)) || '';
+  recorder = new MediaRecorder(out, mime ? {mimeType:mime, videoBitsPerSecond:3_000_000} : undefined);
+  chunks = [];
+  recorder.ondataavailable = e => { if(e.data.size) chunks.push(e.data); };
+  recorder.onstop = () => {
+    const type = recorder.mimeType || 'video/webm';
+    const ext = type.includes('mp4') ? 'mp4' : 'webm';
+    const blob = new Blob(chunks, {type});
+    const url = URL.createObjectURL(blob);
+    const name = `cctv-${new Date().toISOString().replace(/[:.]/g,'-')}.${ext}`;
+    addVideo(url, name, blob.size);
+    if(recAudio){ recAudio.getTracks().forEach(t=>t.stop()); recAudio = null; }
+  };
+  recorder.start(1000);
+  recStart = Date.now();
+  $('bRec').textContent = '⏹ Record Roko';
+  $('bRec').classList.add('rec');
+}
+
+function stopRec(){
+  if(recorder && recorder.state !== 'inactive') recorder.stop();
+  $('bRec').textContent = '⏺ Record';
+  $('bRec').classList.remove('rec');
+}
+
+function addVideo(url, name, size){
+  const box = $('vids');
+  if(vidCount++ === 0) box.innerHTML = '';
+  const row = document.createElement('div');
+  row.className = 'vid';
+  row.innerHTML = `<span>${name}<br><small style="color:var(--mut)">${(size/1048576).toFixed(1)} MB</small></span>
+    <span><a class="dl" href="${url}" download="${name}">⬇ Save</a></span>`;
+  box.prepend(row);
+}
+
+$('bStart').onclick = startCam;
+$('bStop').onclick = stopCam;
+$('bSwitch').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; startCam(); };
+$('bRec').onclick = () => (recorder && recorder.state === 'recording') ? stopRec() : startRec();
+$('bClr').onclick = () => { $('log').innerHTML = ''; logLines.length = 0; };
+$('bTxt').onclick = () => {
+  if(!logLines.length) return alert('Log khali hai.');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([logLines.join('\n')], {type:'text/plain'}));
+  a.download = 'camera-log.txt'; a.click();
+};
+</script>
+</body>
+</html>
